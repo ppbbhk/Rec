@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>直播錄音神器 Pro v2</title>
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.0/lame.min.js"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0d0f14;
+            --surface: #161920;
+            --surface2: #1e2230;
+            --border: #2a2f3e;
+            --accent: #4f8ef7;
+            --accent2: #7c5cbf;
+            --red: #e05252;
+            --green: #52b788;
+            --yellow: #e8c36a;
+            --text: #d4d8e8;
+            --muted: #6b7394;
+            --mono: 'JetBrains Mono', monospace;
+            --sans: 'Noto Sans TC', sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--sans);
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 24px 16px;
+            background-image: radial-gradient(ellipse at 20% 0%, rgba(79,142,247,0.07) 0%, transparent 60%),
+                              radial-gradient(ellipse at 80% 100%, rgba(124,92,191,0.07) 0%, transparent 60%);
+        }
+
+        .app {
+            max-width: 580px;
+            margin: 0 auto;
+        }
+
+        /* Header */
+        .header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 28px;
+        }
+        .header-icon {
+            width: 40px; height: 40px;
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px;
+        }
+        .header h1 {
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+        }
+        .header .badge {
+            font-family: var(--mono);
+            font-size: 10px;
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            color: var(--muted);
+            padding: 2px 8px;
+            border-radius: 20px;
+            margin-left: auto;
+        }
+
+        /* Recording Status Bar */
+        #statusBar {
+            display: none;
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--red);
+            border-radius: 8px;
+            padding: 14px 18px;
+            margin-bottom: 20px;
+            animation: slideIn 0.3s ease;
+        }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+        .status-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .rec-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: var(--mono);
+            font-size: 12px;
+            color: var(--red);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .rec-dot {
+            width: 8px; height: 8px;
+            background: var(--red);
+            border-radius: 50%;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.3; transform: scale(0.8); }
+        }
+        .timer {
+            font-family: var(--mono);
+            font-size: 30px;
+            font-weight: 700;
+            color: white;
+            letter-spacing: 2px;
+            text-align: center;
+            margin: 10px 0 4px;
+        }
+        .segment-info {
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--muted);
+            text-align: center;
+        }
+
+        /* Progress bar for segment */
+        .seg-progress-wrap {
+            margin-top: 10px;
+            height: 3px;
+            background: var(--border);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+        .seg-progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent), var(--accent2));
+            width: 0%;
+            transition: width 1s linear;
+            border-radius: 2px;
+        }
+
+        /* Card */
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 18px;
+            margin-bottom: 14px;
+        }
+        .card-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--muted);
+            margin-bottom: 14px;
+        }
+
+        /* Form Controls */
+        .field { margin-bottom: 14px; }
+        .field label {
+            display: block;
+            font-size: 13px;
+            color: var(--text);
+            margin-bottom: 6px;
+            font-weight: 700;
+        }
+        .field input[type="number"],
+        .field input[type="text"],
+        .field input[type="password"] {
+            width: 100%;
+            background: var(--surface2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 9px 12px;
+            border-radius: 6px;
+            font-family: var(--mono);
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .field input:focus { border-color: var(--accent); }
+        .field .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
+
+        /* Toggle chips */
+        .chip-row { display: flex; gap: 10px; flex-wrap: wrap; }
+        .chip {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 14px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--surface2);
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 700;
+            transition: all 0.15s;
+            user-select: none;
+        }
+        .chip input[type="checkbox"] { display: none; }
+        .chip.active { border-color: var(--accent); background: rgba(79,142,247,0.12); color: var(--accent); }
+        .chip .chip-icon { font-size: 16px; }
+
+        /* Expandable sub-settings */
+        .sub-settings {
+            display: none;
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border);
+        }
+        .sub-settings.open { display: block; }
+
+        /* Buttons */
+        .btn-row { display: flex; gap: 10px; margin-top: 4px; }
+        .btn {
+            flex: 1;
+            padding: 13px;
+            border: none;
+            border-radius: 8px;
+            font-family: var(--sans);
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            letter-spacing: 0.3px;
+        }
+        .btn-start {
+            background: linear-gradient(135deg, var(--accent), #3a7ae0);
+            color: white;
+        }
+        .btn-start:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(79,142,247,0.3); }
+        .btn-stop {
+            background: rgba(224,82,82,0.15);
+            color: var(--red);
+            border: 1px solid rgba(224,82,82,0.3);
+        }
+        .btn-stop:hover:not(:disabled) { background: rgba(224,82,82,0.25); }
+        .btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+
+        /* Log */
+        .log-wrap {
+            background: #0a0c10;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px;
+            max-height: 160px;
+            overflow-y: auto;
+            font-family: var(--mono);
+            font-size: 11px;
+            line-height: 1.7;
+        }
+        .log-line { display: flex; gap: 8px; }
+        .log-time { color: var(--muted); flex-shrink: 0; }
+        .log-msg.ok { color: var(--green); }
+        .log-msg.err { color: var(--red); }
+        .log-msg.info { color: var(--text); }
+        .log-msg.warn { color: var(--yellow); }
+
+        /* Google Sign-In button */
+        .google-signin-btn {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 9px 16px;
+            background: white;
+            border: 1px solid #dadce0;
+            border-radius: 6px;
+            cursor: pointer;
+            font-family: 'Google Sans', var(--sans);
+            font-size: 14px;
+            font-weight: 500;
+            color: #3c4043;
+            transition: box-shadow 0.2s, background 0.1s;
+            width: fit-content;
+        }
+        .google-signin-btn:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.2); background: #f8f9fa; }
+        .google-signin-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .google-signin-btn svg { flex-shrink: 0; }
+
+        .drive-user-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            background: rgba(82,183,136,0.1);
+            border: 1px solid rgba(82,183,136,0.25);
+            border-radius: 8px;
+            margin-top: 4px;
+        }
+        .drive-user-avatar {
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+        .drive-user-avatar-placeholder {
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            background: var(--accent2);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; color: white; font-weight: 700;
+        }
+        .drive-user-info { flex: 1; min-width: 0; }
+        .drive-user-name { font-size: 13px; font-weight: 700; color: var(--green); }
+        .drive-user-email { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .drive-signout-btn {
+            font-size: 11px;
+            color: var(--muted);
+            background: none;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 3px 8px;
+            cursor: pointer;
+            transition: color 0.15s;
+        }
+        .drive-signout-btn:hover { color: var(--red); border-color: var(--red); }
+
+        /* Upload queue indicator */
+        #queueBadge {
+            display: none;
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--yellow);
+            background: rgba(232,195,106,0.1);
+            border: 1px solid rgba(232,195,106,0.25);
+            border-radius: 20px;
+            padding: 3px 10px;
+            margin-top: 8px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+<div class="app">
+
+    <!-- Header -->
+    <div class="header">
+        <div class="header-icon">🎙️</div>
+        <h1>直播錄音神器</h1>
+        <span class="badge">PRO v2</span>
+    </div>
+
+    <!-- Recording Status Bar -->
+    <div id="statusBar">
+        <div class="status-row">
+            <div class="rec-indicator">
+                <div class="rec-dot"></div>
+                REC
+            </div>
+            <span id="statusText" style="font-size:12px; color:var(--muted);"></span>
+        </div>
+        <div class="timer" id="timerDisplay">00:00</div>
+        <div class="segment-info" id="segmentRange">計算中...</div>
+        <div class="seg-progress-wrap">
+            <div class="seg-progress-bar" id="progressBar"></div>
+        </div>
+    </div>
+
+    <!-- Settings -->
+    <div class="card" id="settingsCard">
+        <div class="card-title">錄音設定</div>
+        <div class="field">
+            <label>⏱️ 分段時長（分鐘）</label>
+            <input type="number" id="segmentMinutes" value="20" min="1" max="180">
+            <div class="hint">建議 15–30 分鐘，避免單個檔案過大</div>
+        </div>
+    </div>
+
+    <!-- Save Destinations -->
+    <div class="card" id="destCard">
+        <div class="card-title">存檔方式</div>
+
+        <div class="chip-row">
+            <label class="chip active" id="chipDownload">
+                <input type="checkbox" id="chkDownload" checked>
+                <span class="chip-icon">💻</span> 下載到電腦
+            </label>
+            <label class="chip" id="chipTelegram">
+                <input type="checkbox" id="chkTelegram">
+                <span class="chip-icon">✈️</span> Telegram
+            </label>
+            <label class="chip" id="chipDrive">
+                <input type="checkbox" id="chkDrive">
+                <span class="chip-icon">📁</span> Google Drive
+            </label>
+        </div>
+
+        <!-- Telegram Sub-settings -->
+        <div class="sub-settings" id="tgSettings">
+            <div class="field">
+                <label>🤖 Bot Token</label>
+                <input type="text" id="tgToken" placeholder="例如: 123456:ABC-Def...">
+            </div>
+            <div class="field">
+                <label>🆔 Chat ID</label>
+                <input type="text" id="tgChatId" placeholder="例如: -1001234567890">
+                <div class="hint">設定會自動儲存在瀏覽器中</div>
+            </div>
+        </div>
+
+        <!-- Google Drive Sub-settings -->
+        <div class="sub-settings" id="driveSettings">
+            <div class="field" id="clientIdField">
+                <label>🔑 Google OAuth Client ID</label>
+                <input type="text" id="driveClientId" placeholder="xxxx.apps.googleusercontent.com">
+                <div class="hint">在 <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent);">Google Cloud Console</a> 建立 Web Application OAuth 憑證，並將此頁面 URL 加入 Authorized JavaScript Origins</div>
+            </div>
+            <div class="field">
+                <label>📂 上傳資料夾名稱（選填）</label>
+                <input type="text" id="driveFolderName" placeholder="例如: 直播錄音存檔">
+                <div class="hint">留空則上傳至 My Drive 根目錄</div>
+            </div>
+
+            <!-- Not signed in: show button -->
+            <div id="driveSignInWrap">
+                <button class="google-signin-btn" id="driveSignInBtn" onclick="triggerGoogleSignIn()">
+                    <svg width="18" height="18" viewBox="0 0 48 48">
+                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                        <path fill="none" d="M0 0h48v48H0z"/>
+                    </svg>
+                    使用 Google 帳號登入
+                </button>
+                <div style="font-size:11px; color:var(--muted); margin-top:6px;" id="signInHint">輸入 Client ID 後點擊登入</div>
+            </div>
+
+            <!-- Signed in: show user card -->
+            <div id="driveUserCard" style="display:none;">
+                <div class="drive-user-card">
+                    <div class="drive-user-avatar-placeholder" id="driveAvatarPlaceholder"></div>
+                    <img id="driveAvatar" class="drive-user-avatar" style="display:none;" src="" alt="">
+                    <div class="drive-user-info">
+                        <div class="drive-user-name" id="driveUserName">已登入</div>
+                        <div class="drive-user-email" id="driveUserEmail"></div>
+                    </div>
+                    <button class="drive-signout-btn" onclick="signOutGoogle()">登出</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="btn-row">
+        <button class="btn btn-start" id="startBtn">▶ 開始錄音</button>
+        <button class="btn btn-stop" id="stopBtn" disabled>■ 停止</button>
+    </div>
+
+    <div id="queueBadge">⏳ 上傳佇列：<span id="queueCount">0</span> 個檔案待上傳</div>
+
+    <!-- Log -->
+    <div class="card" style="margin-top:14px;">
+        <div class="card-title">系統日誌</div>
+        <div class="log-wrap" id="logWrap">
+            <div class="log-line"><span class="log-time">--:--:--</span><span class="log-msg info">系統就緒 · 等待開始錄音</span></div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+// ===================== State =====================
+let audioContext, mediaStreamSource, processor, mp3Encoder;
+let mp3ChunksCurrent = [];
+let stream;
+let autoSaveTimer, uiInterval;
+let segmentStartTime;
+let isRecording = false;
+let segmentDurationMs = 0;
+let uploadQueue = 0;
+
+// Google Drive auth
+let driveAccessToken = null;
+let driveFolderId = null;
+
+// ===================== Init =====================
+window.onload = () => {
+    // Restore settings
+    const saved = {
+        tgToken: localStorage.getItem('tgToken') || '',
+        tgChatId: localStorage.getItem('tgChatId') || '',
+        chkTelegram: localStorage.getItem('chkTelegram') === 'true',
+        chkDrive: localStorage.getItem('chkDrive') === 'true',
+        driveClientId: localStorage.getItem('driveClientId') || '',
+        driveFolderName: localStorage.getItem('driveFolderName') || '',
+        segmentMinutes: localStorage.getItem('segmentMinutes') || '20',
+    };
+    if (saved.tgToken) document.getElementById('tgToken').value = saved.tgToken;
+    if (saved.tgChatId) document.getElementById('tgChatId').value = saved.tgChatId;
+    if (saved.driveClientId) document.getElementById('driveClientId').value = saved.driveClientId;
+    if (saved.driveFolderName) document.getElementById('driveFolderName').value = saved.driveFolderName;
+    document.getElementById('segmentMinutes').value = saved.segmentMinutes;
+    if (saved.chkTelegram) toggleChip('chkTelegram', 'chipTelegram', 'tgSettings', true);
+    if (saved.chkDrive) toggleChip('chkDrive', 'chipDrive', 'driveSettings', true);
+
+    // Chip click handlers
+    document.getElementById('chipDownload').addEventListener('click', () => {
+        const cb = document.getElementById('chkDownload');
+        cb.checked = !cb.checked;
+        document.getElementById('chipDownload').classList.toggle('active', cb.checked);
+    });
+    document.getElementById('chipTelegram').addEventListener('click', () => {
+        const cb = document.getElementById('chkTelegram');
+        cb.checked = !cb.checked;
+        toggleChip('chkTelegram', 'chipTelegram', 'tgSettings', cb.checked);
+    });
+    document.getElementById('chipDrive').addEventListener('click', () => {
+        const cb = document.getElementById('chkDrive');
+        cb.checked = !cb.checked;
+        toggleChip('chkDrive', 'chipDrive', 'driveSettings', cb.checked);
+    });
+};
+
+function toggleChip(cbId, chipId, settingsId, state) {
+    document.getElementById(cbId).checked = state;
+    document.getElementById(chipId).classList.toggle('active', state);
+    document.getElementById(settingsId).classList.toggle('open', state);
+}
+
+// ===================== Logging =====================
+function logMsg(msg, type = 'info') {
+    const wrap = document.getElementById('logWrap');
+    const time = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+    const line = document.createElement('div');
+    line.className = 'log-line';
+    line.innerHTML = `<span class="log-time">${time}</span><span class="log-msg ${type}">${msg}</span>`;
+    wrap.appendChild(line);
+    wrap.scrollTop = wrap.scrollHeight;
+}
+
+// ===================== Google Identity Services =====================
+let gisTokenClient = null;
+
+function initGIS() {
+    const clientId = document.getElementById('driveClientId').value.trim();
+    if (!clientId) {
+        alert('請先填入 Google OAuth Client ID');
+        return null;
+    }
+    if (gisTokenClient) return gisTokenClient; // reuse if same session
+
+    gisTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
+        callback: handleGISCallback,
+    });
+    return gisTokenClient;
+}
+
+function triggerGoogleSignIn() {
+    const client = initGIS();
+    if (!client) return;
+    localStorage.setItem('driveClientId', document.getElementById('driveClientId').value.trim());
+    client.requestAccessToken({ prompt: 'select_account' });
+}
+
+async function handleGISCallback(tokenResponse) {
+    if (tokenResponse.error) {
+        logMsg('❌ Google 登入失敗：' + tokenResponse.error, 'err');
+        return;
+    }
+    driveAccessToken = tokenResponse.access_token;
+
+    // Fetch user profile
+    try {
+        const res = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+            headers: { 'Authorization': `Bearer ${driveAccessToken}` }
+        });
+        const user = await res.json();
+        showSignedInUser(user);
+        logMsg(`✅ Google Drive 已連結：${user.email}`, 'ok');
+    } catch {
+        showSignedInUser({ name: 'Google 用戶', email: '' });
+        logMsg('✅ Google Drive 授權成功', 'ok');
+    }
+
+    // Token expires in 1 hour — set auto-refresh reminder
+    setTimeout(() => {
+        if (driveAccessToken) {
+            logMsg('⚠️ Google Drive Token 即將過期，正在自動續期...', 'warn');
+            gisTokenClient && gisTokenClient.requestAccessToken({ prompt: '' });
+        }
+    }, (tokenResponse.expires_in - 120) * 1000);
+}
+
+function showSignedInUser(user) {
+    document.getElementById('driveSignInWrap').style.display = 'none';
+    document.getElementById('driveUserCard').style.display = 'block';
+    document.getElementById('driveUserName').textContent = user.name || 'Google 用戶';
+    document.getElementById('driveUserEmail').textContent = user.email || '';
+
+    const placeholder = document.getElementById('driveAvatarPlaceholder');
+    const avatar = document.getElementById('driveAvatar');
+    if (user.picture) {
+        avatar.src = user.picture;
+        avatar.style.display = 'block';
+        placeholder.style.display = 'none';
+    } else {
+        placeholder.textContent = (user.name || 'G')[0].toUpperCase();
+        placeholder.style.display = 'flex';
+        avatar.style.display = 'none';
+    }
+}
+
+function signOutGoogle() {
+    if (driveAccessToken) {
+        google.accounts.oauth2.revoke(driveAccessToken, () => {
+            logMsg('已登出 Google 帳號', 'info');
+        });
+    }
+    driveAccessToken = null;
+    driveFolderId = null;
+    gisTokenClient = null;
+    document.getElementById('driveSignInWrap').style.display = 'block';
+    document.getElementById('driveUserCard').style.display = 'none';
+}
+
+// ===================== Start Recording =====================
+document.getElementById('startBtn').onclick = async () => {
+    const durationMin = parseInt(document.getElementById('segmentMinutes').value);
+    if (!durationMin || durationMin < 1) return alert('請輸入有效的分鐘數！');
+
+    const useDownload = document.getElementById('chkDownload').checked;
+    const useTg = document.getElementById('chkTelegram').checked;
+    const useDrive = document.getElementById('chkDrive').checked;
+    const tgToken = document.getElementById('tgToken').value.trim();
+    const tgChatId = document.getElementById('tgChatId').value.trim();
+
+    if (!useDownload && !useTg && !useDrive) return alert('請至少選擇一種存檔方式！');
+    if (useTg && (!tgToken || !tgChatId)) return alert('請輸入 Telegram Token 和 Chat ID');
+    if (useDrive && !driveAccessToken) return alert('請先完成 Google Drive 授權！');
+
+    // Save settings
+    localStorage.setItem('tgToken', tgToken);
+    localStorage.setItem('tgChatId', tgChatId);
+    localStorage.setItem('chkTelegram', useTg);
+    localStorage.setItem('chkDrive', useDrive);
+    localStorage.setItem('driveClientId', document.getElementById('driveClientId').value.trim());
+    localStorage.setItem('driveFolderName', document.getElementById('driveFolderName').value.trim());
+    localStorage.setItem('segmentMinutes', durationMin);
+
+    try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+
+        const audioTracks = stream.getAudioTracks();
+        if (!audioTracks.length) {
+            alert('錯誤：未勾選「分享音訊」！請重新嘗試並勾選音訊選項。');
+            stream.getTracks().forEach(t => t.stop());
+            return;
+        }
+
+        // Build audio-only stream to avoid video overhead
+        const audioOnlyStream = new MediaStream(audioTracks);
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        
+        // Ensure audioContext is running (browsers may suspend it)
+        if (audioContext.state === 'suspended') await audioContext.resume();
+
+        mediaStreamSource = audioContext.createMediaStreamSource(audioOnlyStream);
+        const bufferSize = 8192; // larger buffer = more stable
+        processor = audioContext.createScriptProcessor(bufferSize, 2, 2);
+
+        isRecording = true;
+        segmentDurationMs = durationMin * 60 * 1000;
+
+        // UI
+        document.getElementById('startBtn').disabled = true;
+        document.getElementById('stopBtn').disabled = false;
+        document.getElementById('statusBar').style.display = 'block';
+        document.getElementById('settingsCard').style.opacity = '0.5';
+        document.getElementById('settingsCard').style.pointerEvents = 'none';
+        document.getElementById('destCard').style.opacity = '0.5';
+        document.getElementById('destCard').style.pointerEvents = 'none';
+
+        logMsg('已取得音訊來源，開始錄音', 'ok');
+        startNewSegment();
+
+        mediaStreamSource.connect(processor);
+        processor.connect(audioContext.destination);
+
+        processor.onaudioprocess = (e) => {
+            if (!isRecording) return;
+            const left = e.inputBuffer.getChannelData(0);
+            const right = e.inputBuffer.getChannelData(1);
+            const mp3buf = mp3Encoder.encodeBuffer(convertFloat32ToInt16(left), convertFloat32ToInt16(right));
+            if (mp3buf.length > 0) mp3ChunksCurrent.push(new Uint8Array(mp3buf));
+        };
+
+        // Stop when user ends screen share
+        stream.getTracks().forEach(track => {
+            track.onended = () => { if (isRecording) document.getElementById('stopBtn').click(); };
+        });
+
+    } catch (err) {
+        logMsg('啟動失敗: ' + err.message, 'err');
+        alert('發生錯誤: ' + err.message);
+    }
+};
+
+// ===================== Segment Logic =====================
+function startNewSegment() {
+    // Reset chunk array and encoder for fresh segment
+    mp3ChunksCurrent = [];
+    mp3Encoder = new lamejs.Mp3Encoder(2, audioContext.sampleRate, 128);
+    segmentStartTime = new Date();
+
+    logMsg(`📼 開始新片段，預計 ${document.getElementById('segmentMinutes').value} 分鐘後自動存檔`, 'info');
+
+    // Timer UI
+    if (uiInterval) clearInterval(uiInterval);
+    uiInterval = setInterval(updateTimerUI, 1000);
+    updateTimerUI();
+
+    // Auto-save after segment duration
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+        if (isRecording) saveCurrentSegment(true); // true = rotate (start next segment)
+    }, segmentDurationMs);
+}
+
+/**
+ * KEY FIX: Capture the chunks and encoder reference locally before
+ * starting the next segment. This prevents race conditions.
+ */
+function saveCurrentSegment(rotate = false) {
+    // 1. Capture current state into local variables IMMEDIATELY
+    const chunksToSave = mp3ChunksCurrent;
+    const encoderToFlush = mp3Encoder;
+    const startTime = segmentStartTime;
+    const endTime = new Date();
+
+    // 2. Start next segment RIGHT AWAY if rotating (parallel, not sequential)
+    if (rotate) startNewSegment();
+
+    // 3. Flush the OLD encoder (now safe, new segment has its own encoder)
+    const finalBuf = encoderToFlush.flush();
+    if (finalBuf.length > 0) chunksToSave.push(new Uint8Array(finalBuf));
+
+    // 4. Build blob from captured chunks
+    if (chunksToSave.length === 0) {
+        logMsg('⚠️ 此片段無音訊資料，跳過', 'warn');
+        return;
+    }
+    const blob = new Blob(chunksToSave, { type: 'audio/mpeg' });
+
+    // 5. Generate filename
+    const dateStr = startTime.toISOString().slice(0, 10);
+    const filename = `直播錄音_${dateStr}_${formatHM(startTime)}-${formatHM(endTime)}.mp3`;
+    logMsg(`💾 存檔：${filename}（${(blob.size / 1024 / 1024).toFixed(2)} MB）`, 'info');
+
+    // 6. Dispatch to all selected destinations
+    if (document.getElementById('chkDownload').checked) {
+        downloadBlob(blob, filename);
+    }
+    if (document.getElementById('chkTelegram').checked) {
+        uploadToTelegram(blob.slice(), filename); // .slice() to clone blob reference
+    }
+    if (document.getElementById('chkDrive').checked) {
+        uploadToGoogleDrive(blob.slice(), filename);
+    }
+}
+
+// ===================== Stop =====================
+document.getElementById('stopBtn').onclick = () => {
+    isRecording = false;
+    clearTimeout(autoSaveTimer);
+    clearInterval(uiInterval);
+
+    saveCurrentSegment(false); // Save last segment, no rotation
+
+    // Cleanup
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (audioContext) audioContext.close();
+    if (processor) { processor.disconnect(); }
+    if (mediaStreamSource) { mediaStreamSource.disconnect(); }
+
+    // Restore UI
+    document.getElementById('startBtn').disabled = false;
+    document.getElementById('stopBtn').disabled = true;
+    document.getElementById('statusBar').style.display = 'none';
+    document.getElementById('settingsCard').style.opacity = '1';
+    document.getElementById('settingsCard').style.pointerEvents = 'auto';
+    document.getElementById('destCard').style.opacity = '1';
+    document.getElementById('destCard').style.pointerEvents = 'auto';
+
+    logMsg('🛑 錄音已停止', 'warn');
+};
+
+// ===================== Download =====================
+function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+    logMsg(`✅ 已觸發下載：${filename}`, 'ok');
+}
+
+// ===================== Telegram =====================
+async function uploadToTelegram(blob, filename) {
+    const token = document.getElementById('tgToken').value.trim();
+    const chatId = document.getElementById('tgChatId').value.trim();
+    setUploadQueue(1);
+
+    const formData = new FormData();
+    formData.append('chat_id', chatId);
+    formData.append('audio', blob, filename);
+    formData.append('caption', `🎙️ 直播錄音\n📅 ${filename}\n📦 ${(blob.size / 1024 / 1024).toFixed(2)} MB`);
+
+    logMsg(`📤 Telegram 上傳中：${filename}...`, 'info');
+    try {
+        const res = await fetch(`https://api.telegram.org/bot${token}/sendAudio`, {
+            method: 'POST',
+            body: formData
+        });
+        const json = await res.json();
+        if (res.ok && json.ok) {
+            logMsg(`✅ Telegram 上傳成功：${filename}`, 'ok');
+        } else {
+            logMsg(`❌ Telegram 失敗：${json.description || res.status}`, 'err');
+        }
+    } catch (e) {
+        logMsg(`❌ Telegram 網絡錯誤：${e.message}`, 'err');
+    } finally {
+        setUploadQueue(-1);
+    }
+}
+
+// ===================== Google Drive =====================
+async function uploadToGoogleDrive(blob, filename) {
+    if (!driveAccessToken) { logMsg('❌ Google Drive 未授權', 'err'); return; }
+    setUploadQueue(1);
+    logMsg(`📤 Google Drive 上傳中：${filename}...`, 'info');
+
+    try {
+        // Get or create folder if specified
+        if (!driveFolderId) {
+            const folderName = document.getElementById('driveFolderName').value.trim();
+            if (folderName) {
+                driveFolderId = await getOrCreateDriveFolder(folderName);
+            }
+        }
+
+        const metadata = {
+            name: filename,
+            mimeType: 'audio/mpeg',
+            ...(driveFolderId ? { parents: [driveFolderId] } : {})
+        };
+
+        // Multipart upload
+        const boundary = '-------314159265358979323846';
+        const delimiter = `\r\n--${boundary}\r\n`;
+        const closeDelimiter = `\r\n--${boundary}--`;
+
+        const metaStr = JSON.stringify(metadata);
+        const body = new Blob([
+            delimiter,
+            'Content-Type: application/json\r\n\r\n',
+            metaStr,
+            delimiter,
+            'Content-Type: audio/mpeg\r\n\r\n',
+            blob,
+            closeDelimiter
+        ]);
+
+        const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${driveAccessToken}`,
+                'Content-Type': `multipart/related; boundary="${boundary}"`
+            },
+            body
+        });
+
+        if (res.ok) {
+            const data = await res.json();
+            logMsg(`✅ Google Drive 上傳成功：${filename}`, 'ok');
+        } else {
+            const err = await res.json();
+            if (res.status === 401) {
+                driveAccessToken = null;
+                logMsg('❌ Google Drive 授權已過期，請重新授權', 'err');
+            } else {
+                logMsg(`❌ Google Drive 失敗：${err.error?.message || res.status}`, 'err');
+            }
+        }
+    } catch (e) {
+        logMsg(`❌ Google Drive 網絡錯誤：${e.message}`, 'err');
+    } finally {
+        setUploadQueue(-1);
+    }
+}
+
+async function getOrCreateDriveFolder(name) {
+    // Search existing
+    const search = await fetch(
+        `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,name)`,
+        { headers: { 'Authorization': `Bearer ${driveAccessToken}` } }
+    );
+    const searchData = await search.json();
+    if (searchData.files && searchData.files.length > 0) {
+        logMsg(`📂 找到現有資料夾：${name}`, 'info');
+        return searchData.files[0].id;
+    }
+    // Create new
+    const create = await fetch('https://www.googleapis.com/drive/v3/files', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${driveAccessToken}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
+    });
+    const createData = await create.json();
+    logMsg(`📂 已建立資料夾：${name}`, 'ok');
+    return createData.id;
+}
+
+// ===================== Helpers =====================
+function setUploadQueue(delta) {
+    uploadQueue += delta;
+    const badge = document.getElementById('queueBadge');
+    const count = document.getElementById('queueCount');
+    if (uploadQueue > 0) {
+        badge.style.display = 'block';
+        count.textContent = uploadQueue;
+    } else {
+        badge.style.display = 'none';
+        uploadQueue = 0;
+    }
+}
+
+function formatHM(date) {
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    return `${h}${m}`;
+}
+
+function updateTimerUI() {
+    const diff = Math.floor((new Date() - segmentStartTime) / 1000);
+    const mm = String(Math.floor(diff / 60)).padStart(2, '0');
+    const ss = String(diff % 60).padStart(2, '0');
+    timerDisplay.innerText = `${mm}:${ss}`;
+    document.getElementById('segmentRange').textContent =
+        `片段開始：${segmentStartTime.toLocaleTimeString('zh-TW', { hour12: false })}`;
+
+    const progress = Math.min((diff * 1000 / segmentDurationMs) * 100, 100);
+    document.getElementById('progressBar').style.width = progress + '%';
+
+    const totalSecs = segmentDurationMs / 1000;
+    const remaining = totalSecs - diff;
+    const rm = String(Math.floor(remaining / 60)).padStart(2, '0');
+    const rs = String(remaining % 60).padStart(2, '0');
+    document.getElementById('statusText').textContent = `距離下次自動存檔：${rm}:${rs}`;
+}
+
+function convertFloat32ToInt16(float32) {
+    const int16 = new Int16Array(float32.length);
+    for (let i = 0; i < float32.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32[i]));
+        int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+    return int16;
+}
+</script>
+</body>
+</html>
