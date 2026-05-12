@@ -126,6 +126,30 @@
             text-align: center;
         }
 
+        /* Waveform */
+        .waveform-wrap {
+            margin-top: 12px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 6px;
+            overflow: hidden;
+            height: 48px;
+            position: relative;
+        }
+        #waveformCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        .waveform-label {
+            position: absolute;
+            top: 4px; left: 8px;
+            font-family: var(--mono);
+            font-size: 9px;
+            color: var(--muted);
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
         /* Progress bar for segment */
         .seg-progress-wrap {
             margin-top: 10px;
@@ -354,7 +378,13 @@
         </div>
         <div class="timer" id="timerDisplay">00:00</div>
         <div class="segment-info" id="segmentRange">計算中...</div>
-        <div class="seg-progress-wrap">
+        <!-- Waveform -->
+        <div class="waveform-wrap">
+            <span class="waveform-label">LIVE</span>
+            <canvas id="waveformCanvas"></canvas>
+        </div>
+
+        <div class="seg-progress-wrap" style="margin-top:8px;">
             <div class="seg-progress-bar" id="progressBar"></div>
         </div>
     </div>
@@ -464,7 +494,8 @@
 
 <script>
 // ===================== State =====================
-let audioContext, mediaStreamSource, processor, mp3Encoder;
+let audioContext, mediaStreamSource, processor, mp3Encoder, analyser;
+let waveformRaf = null;
 let mp3ChunksCurrent = [];
 let stream;
 let autoSaveTimer, uiInterval;
@@ -578,13 +609,23 @@ async function handleGISCallback(tokenResponse) {
         logMsg('✅ Google Drive 授權成功', 'ok');
     }
 
-    // Token expires in 1 hour — set auto-refresh reminder
-    setTimeout(() => {
-        if (driveAccessToken) {
-            logMsg('⚠️ Google Drive Token 即將過期，正在自動續期...', 'warn');
-            gisTokenClient && gisTokenClient.requestAccessToken({ prompt: '' });
+    // Auto-refresh token before it expires (2 min before expiry)
+    // prompt: '' = silent refresh, no popup if user already consented
+    scheduleTokenRefresh(tokenResponse.expires_in);
+}
+
+function scheduleTokenRefresh(expiresIn) {
+    const refreshIn = Math.max((expiresIn - 120) * 1000, 5000);
+    setTimeout(async () => {
+        if (!driveAccessToken || !gisTokenClient) return;
+        logMsg('🔄 Google Token 自動續期中...', 'info');
+        try {
+            // prompt:'' triggers silent refresh — no popup shown to user
+            gisTokenClient.requestAccessToken({ prompt: '' });
+        } catch(e) {
+            logMsg('⚠️ Token 自動續期失敗，下次上傳時會提示重新登入', 'warn');
         }
-    }, (tokenResponse.expires_in - 120) * 1000);
+    }, refreshIn);
 }
 
 function showSignedInUser(user) {
@@ -617,6 +658,88 @@ function signOutGoogle() {
     gisTokenClient = null;
     document.getElementById('driveSignInWrap').style.display = 'block';
     document.getElementById('driveUserCard').style.display = 'none';
+}
+
+// ===================== Waveform Visualiser =====================
+function startWaveformDraw() {
+    const canvas = document.getElementById('waveformCanvas');
+    const ctx = canvas.getContext('2d');
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+    // Scrolling waveform: keep a history buffer
+    const HISTORY = 300;
+    const history = new Float32Array(HISTORY).fill(0.5);
+
+    function draw() {
+        if (!isRecording) return;
+        waveformRaf = requestAnimationFrame(draw);
+
+        // Resize canvas to actual pixel size
+        const w = canvas.offsetWidth;
+        const h = canvas.offsetHeight;
+        if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+        }
+
+        analyser.getByteTimeDomainData(dataArray);
+
+        // Get RMS amplitude of this frame
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+            const v = (dataArray[i] / 128.0) - 1.0;
+            sum += v * v;
+        }
+        const rms = Math.sqrt(sum / dataArray.length);
+
+        // Push normalised amplitude into history (0 = silence, 1 = loud)
+        history.copyWithin(0, 1);
+        history[HISTORY - 1] = Math.min(rms * 4, 1.0);
+
+        // Draw
+        ctx.clearRect(0, 0, w, h);
+
+        const barW = w / HISTORY;
+        const midY = h / 2;
+
+        for (let i = 0; i < HISTORY; i++) {
+            const amp = history[i];
+            const barH = Math.max(2, amp * h * 0.9);
+
+            // Colour: green when active, dim when silent
+            const alpha = 0.3 + amp * 0.7;
+            const g = Math.floor(150 + amp * 105);
+            ctx.fillStyle = `rgba(82, ${g}, 136, ${alpha})`;
+
+            ctx.fillRect(
+                i * barW,
+                midY - barH / 2,
+                Math.max(barW - 1, 1),
+                barH
+            );
+        }
+
+        // Centre line when silent
+        if (history[HISTORY - 1] < 0.02) {
+            ctx.fillStyle = 'rgba(107, 115, 148, 0.3)';
+            ctx.fillRect(0, midY - 0.5, w, 1);
+        }
+    }
+
+    draw();
+}
+
+function stopWaveformDraw() {
+    if (waveformRaf) {
+        cancelAnimationFrame(waveformRaf);
+        waveformRaf = null;
+    }
+    // Clear canvas
+    const canvas = document.getElementById('waveformCanvas');
+    if (canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
 }
 
 // ===================== Start Recording =====================
@@ -661,6 +784,13 @@ document.getElementById('startBtn').onclick = async () => {
         if (audioContext.state === 'suspended') await audioContext.resume();
 
         mediaStreamSource = audioContext.createMediaStreamSource(audioOnlyStream);
+
+        // Analyser for waveform visualisation
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.75;
+        mediaStreamSource.connect(analyser);
+
         const bufferSize = 8192; // larger buffer = more stable
         processor = audioContext.createScriptProcessor(bufferSize, 2, 2);
 
@@ -679,8 +809,10 @@ document.getElementById('startBtn').onclick = async () => {
         logMsg('已取得音訊來源，開始錄音', 'ok');
         startNewSegment();
 
+        mediaStreamSource.connect(analyser);
         mediaStreamSource.connect(processor);
         processor.connect(audioContext.destination);
+        startWaveformDraw();
 
         processor.onaudioprocess = (e) => {
             if (!isRecording) return;
@@ -769,6 +901,7 @@ document.getElementById('stopBtn').onclick = () => {
     isRecording = false;
     clearTimeout(autoSaveTimer);
     clearInterval(uiInterval);
+    stopWaveformDraw();
 
     saveCurrentSegment(false); // Save last segment, no rotation
 
@@ -884,8 +1017,27 @@ async function uploadToGoogleDrive(blob, filename) {
         } else {
             const err = await res.json();
             if (res.status === 401) {
-                driveAccessToken = null;
-                logMsg('❌ Google Drive 授權已過期，請重新授權', 'err');
+                logMsg('⚠️ Token 過期，嘗試自動續期後重試上傳...', 'warn');
+                // Request new token silently, then retry upload once
+                await new Promise((resolve) => {
+                    const originalCallback = gisTokenClient.callback;
+                    gisTokenClient.callback = async (tokenResponse) => {
+                        if (!tokenResponse.error) {
+                            driveAccessToken = tokenResponse.access_token;
+                            logMsg('🔄 Token 已續期，重試上傳...', 'info');
+                            scheduleTokenRefresh(tokenResponse.expires_in);
+                        }
+                        gisTokenClient.callback = originalCallback;
+                        resolve();
+                    };
+                    gisTokenClient.requestAccessToken({ prompt: '' });
+                });
+                // Retry once with new token
+                if (driveAccessToken) {
+                    setUploadQueue(-1);
+                    uploadToGoogleDrive(blob, filename);
+                    return;
+                }
             } else {
                 logMsg(`❌ Google Drive 失敗：${err.error?.message || res.status}`, 'err');
             }
